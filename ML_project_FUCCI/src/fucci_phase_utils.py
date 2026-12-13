@@ -18,14 +18,21 @@ try:
 except Exception:  # pragma: no cover
     Image = None
 
+
+# Dataset convention:
+# fucci_signal_1 = Cdt1 (red reporter)
+# fucci_signal_2 = Geminin (green reporter)
 _PHASE_THRESHOLD = 0.05
 
 
 def normalize_linear_01(values: np.ndarray) -> np.ndarray:
-    """Normalize a 1D linear signal to [0, 1] per track without log scaling."""
+    """Normalize a 1D signal to [0, 1] per track without log scaling."""
     arr = np.asarray(values, dtype=np.float64)
     if arr.size == 0:
         return arr
+    finite = np.isfinite(arr)
+    if not finite.any():
+        return np.zeros_like(arr, dtype=np.float64)
     vmin = np.nanmin(arr)
     vmax = np.nanmax(arr)
     if not np.isfinite(vmin) or not np.isfinite(vmax) or np.isclose(vmax, vmin):
@@ -58,91 +65,116 @@ def smooth_moving_avg(
     return smoothed[:n]
 
 
-def classify_frame_phase(
-    fucci_label_0: float | None,
-    fucci_label_1: float | None,
-    current_phase: str = "M",
-    *,
-    label_0_crossed_threshold: bool | None = None,
-    label_1_is_maximum: bool = False,
-    threshold: float = _PHASE_THRESHOLD,
-) -> str:
-    """Advance a frame's phase from the current phase and FUCCI events."""
-    try:
-        label_0 = float(fucci_label_0)
-        label_1 = float(fucci_label_1)
-    except (TypeError, ValueError):
-        return "unknown"
-
-    if not np.isfinite(label_0) or not np.isfinite(label_1):
-        return "unknown"
-
-    if current_phase == "M":
-        onset = label_0 > threshold if label_0_crossed_threshold is None else label_0_crossed_threshold
-        return "G1" if onset else "M"
-    if current_phase == "G1" and label_1_is_maximum:
-        return "S"
-    if current_phase == "S" and label_1 < threshold:
-        return "G2"
-    if current_phase == "G2" and label_1 > threshold:
-        return "M"
-    return current_phase
-
-
-def _find_label1_maximum_position(
-    label_1: np.ndarray,
+def _find_cdt1_maximum_position(
+    cdt1: np.ndarray,
     start: int,
     threshold: float,
 ) -> int | None:
-    """Find the maximum after label 1 first rises above threshold, before it drops below."""
-    high_positions = np.flatnonzero(label_1[start:] > threshold)
+    """Find the Cdt1 maximum after it rises above threshold and before it falls below."""
+    high_positions = np.flatnonzero(cdt1[start:] > threshold)
     if high_positions.size == 0:
         return None
 
     high_start = start + int(high_positions[0])
-    low_positions = np.flatnonzero(label_1[high_start + 1 :] < threshold)
-    stop = high_start + 1 + int(low_positions[0]) if low_positions.size else len(label_1)
-    segment = label_1[high_start:stop]
+    low_positions = np.flatnonzero(cdt1[high_start + 1:] < threshold)
+    stop = (
+        high_start + 1 + int(low_positions[0])
+        if low_positions.size
+        else len(cdt1)
+    )
+    segment = cdt1[high_start:stop]
     finite_positions = np.flatnonzero(np.isfinite(segment))
     if finite_positions.size == 0:
         return None
+
     peak_offset = int(finite_positions[np.argmax(segment[finite_positions])])
     return high_start + peak_offset
 
 
+def classify_frame_phase(
+    geminin: float | None,
+    cdt1: float | None,
+    current_phase: str = "M",
+    *,
+    geminin_crossed_threshold: bool | None = None,
+    cdt1_is_maximum: bool = False,
+    threshold: float = _PHASE_THRESHOLD,
+) -> str:
+    """Advance a frame's phase using Geminin (signal 2) and Cdt1 (signal 1)."""
+    try:
+        geminin = float(geminin)
+        cdt1 = float(cdt1)
+    except (TypeError, ValueError):
+        return "unknown"
+
+    if not np.isfinite(geminin) or not np.isfinite(cdt1):
+        return "unknown"
+
+    if current_phase == "M":
+        onset = (
+            geminin > threshold
+            if geminin_crossed_threshold is None
+            else geminin_crossed_threshold
+        )
+        return "G1" if onset else "M"
+
+    if current_phase == "G1" and cdt1_is_maximum:
+        return "S"
+
+    if current_phase == "S" and cdt1 < threshold:
+        return "G2"
+
+    if current_phase == "G2" and cdt1 > threshold:
+        return "M"
+
+    return current_phase
+
+
 def _classify_track_phases(
-    label_0: np.ndarray,
-    label_1: np.ndarray,
+    geminin: np.ndarray,
+    cdt1: np.ndarray,
     threshold: float,
 ) -> list[str]:
-    """Assign phases in temporal order for one cell track."""
+    """Assign phases over time using Geminin and Cdt1 reporter signals."""
     phases: list[str] = []
     current_phase = "M"
     peak_position: int | None = None
 
-    for i, (value_0, value_1) in enumerate(zip(label_0, label_1)):
-        crossed_label_0 = bool(
-            np.isfinite(value_0)
-            and value_0 > threshold
-            and (i == 0 or not np.isfinite(label_0[i - 1]) or label_0[i - 1] <= threshold)
+    for i, (geminin_value, cdt1_value) in enumerate(zip(geminin, cdt1)):
+        crossed_geminin = bool(
+            np.isfinite(geminin_value)
+            and geminin_value > threshold
+            and (
+                i == 0
+                or not np.isfinite(geminin[i - 1])
+                or geminin[i - 1] <= threshold
+            )
         )
-        is_label_1_maximum = (
-            current_phase == "G1" and peak_position is not None and i >= peak_position
+
+        cdt1_is_maximum = (
+            current_phase == "G1"
+            and peak_position is not None
+            and i >= peak_position
         )
+
         next_phase = classify_frame_phase(
-            value_0,
-            value_1,
+            geminin_value,
+            cdt1_value,
             current_phase,
-            label_0_crossed_threshold=crossed_label_0,
-            label_1_is_maximum=is_label_1_maximum,
+            geminin_crossed_threshold=crossed_geminin,
+            cdt1_is_maximum=cdt1_is_maximum,
             threshold=threshold,
         )
+
         if next_phase == "unknown":
             phases.append(next_phase)
             continue
 
         if current_phase == "M" and next_phase == "G1":
-            peak_position = _find_label1_maximum_position(label_1, i, threshold)
+            peak_position = _find_cdt1_maximum_position(
+                cdt1, i, threshold
+            )
+
         current_phase = next_phase
         phases.append(current_phase)
 
@@ -185,7 +217,10 @@ def _get_mask_2d(mask: Any, target_shape: tuple[int, int]) -> np.ndarray | None:
     return None
 
 
-def _load_single_channel_from_path(path_val: Any, channel: int = 1) -> np.ndarray | None:
+def _load_single_channel_from_path(
+    path_val: Any,
+    channel: int = 1,
+) -> np.ndarray | None:
     """Load a single channel from an image file path if available."""
     if not path_val:
         return None
@@ -193,16 +228,17 @@ def _load_single_channel_from_path(path_val: Any, channel: int = 1) -> np.ndarra
         path_val = path_val[0]
     if not isinstance(path_val, (str, Path)):
         return None
-    p = Path(path_val)
-    if not p.exists():
+
+    path = Path(path_val)
+    if not path.exists():
         return None
 
     arr: np.ndarray | None = None
-    if tifffile is not None and p.suffix.lower() in {".tif", ".tiff"}:
-        arr = np.asarray(tifffile.imread(str(p)))
+    if tifffile is not None and path.suffix.lower() in {".tif", ".tiff"}:
+        arr = np.asarray(tifffile.imread(str(path)))
     elif Image is not None:
-        with Image.open(p) as im:
-            arr = np.asarray(im)
+        with Image.open(path) as image_file:
+            arr = np.asarray(image_file)
 
     if arr is None or arr.size == 0:
         return None
@@ -217,78 +253,77 @@ def _extract_path_list(
     n = len(phase_df)
     paths: list[Any] = [None] * n
 
-    for col in ("Path", "path", "img_path", "image_path", "filepath", "file_path"):
+    path_columns = (
+        "Path", "path", "img_path", "image_path", "filepath", "file_path"
+    )
+    for col in path_columns:
         if col in phase_df.columns:
             return list(phase_df[col].iloc[:n])
 
     if isinstance(file_df, pd.DataFrame) and len(file_df) == n:
-        for col in ("Path", "path", "img_path", "image_path", "filepath", "file_path"):
+        for col in path_columns:
             if col in file_df.columns:
                 return list(file_df[col].iloc[:n])
 
-    res = getattr(pheno_obj, "results", None) if pheno_obj is not None else None
+    results = getattr(pheno_obj, "results", None) if pheno_obj is not None else None
     for attr in ("img_path", "primary_path"):
-        val = getattr(res, attr, None) if res is not None else None
-        if val is not None and len(val) == n:
-            return list(val)
+        value = getattr(results, attr, None) if results is not None else None
+        if value is not None and len(value) == n:
+            return list(value)
 
     return paths
 
 
-def _fallback_scores_from_tables(phase_df: pd.DataFrame, pheno_obj: Any = None) -> pd.Series:
+def _fallback_scores_from_tables(
+    phase_df: pd.DataFrame,
+    pheno_obj: Any = None,
+) -> pd.Series:
     n = len(phase_df)
     sources: list[pd.DataFrame] = [phase_df.reset_index(drop=True)]
 
-    res = getattr(pheno_obj, "results", None) if pheno_obj is not None else None
-    props = getattr(res, "properties", None) if res is not None else None
-    if isinstance(props, pd.DataFrame) and len(props) == n:
-        sources.append(props.reset_index(drop=True))
+    results = getattr(pheno_obj, "results", None) if pheno_obj is not None else None
+    properties = getattr(results, "properties", None) if results is not None else None
+    if isinstance(properties, pd.DataFrame) and len(properties) == n:
+        sources.append(properties.reset_index(drop=True))
 
     score = np.zeros(n, dtype=np.float64)
     used_any = False
 
     preferred_positive = (
-        "eccentricity",
-        "std",
-        "max",
-        "cv",
-        "compact",
-        "round",
-        "kurt",
-        "skew",
-        "contrast",
-        "intensity",
+        "eccentricity", "std", "max", "cv", "compact",
+        "round", "kurt", "skew", "contrast", "intensity",
     )
     preferred_negative = ("area",)
 
-    for src in sources:
-        for col in src.columns:
+    for source in sources:
+        for col in source.columns:
             if col in {
-                "track_id",
-                "frame",
-                "t_G1_S",
-                "t_S_G2",
-                "onset_smooth_w20",
-                "disappear_smooth_w20",
+                "track_id", "frame", "t_G1_S", "t_S_G2",
+                "geminin_smooth_w20", "cdt1_smooth_w20",
             }:
                 continue
-            if not pd.api.types.is_numeric_dtype(src[col]):
+            if not pd.api.types.is_numeric_dtype(source[col]):
                 continue
-            vals = pd.to_numeric(src[col], errors="coerce").to_numpy(dtype=np.float64)
-            finite = np.isfinite(vals)
+
+            values = pd.to_numeric(source[col], errors="coerce").to_numpy(
+                dtype=np.float64
+            )
+            finite = np.isfinite(values)
             if np.sum(finite) < 2:
                 continue
-            sd = float(np.std(vals[finite]))
+
+            sd = float(np.std(values[finite]))
             if sd <= 1e-12:
                 continue
-            z = np.zeros(n, dtype=np.float64)
-            z[finite] = (vals[finite] - float(np.mean(vals[finite]))) / sd
 
-            low = col.lower()
-            if any(k in low for k in preferred_positive):
+            z = np.zeros(n, dtype=np.float64)
+            z[finite] = (values[finite] - float(np.mean(values[finite]))) / sd
+
+            lower_name = col.lower()
+            if any(key in lower_name for key in preferred_positive):
                 score += z
                 used_any = True
-            elif any(k in low for k in preferred_negative):
+            elif any(key in lower_name for key in preferred_negative):
                 score -= 0.5 * z
                 used_any = True
 
@@ -309,102 +344,125 @@ def compute_h2b_mitotic_scores(
     n_items = len(phase_df)
     rows: list[dict[str, float]] = []
 
-    img_container = images
-    if img_container is None and pheno is not None:
-        for attr_path in (("results", "images"), ("dataset", "images"), ("images",)):
+    image_container = images
+    if image_container is None and pheno is not None:
+        for attr_path in (
+            ("results", "images"), ("dataset", "images"), ("images",)
+        ):
             obj = pheno
-            ok = True
-            for a in attr_path:
-                obj = getattr(obj, a, None) if obj is not None else None
+            valid = True
+            for attr in attr_path:
+                obj = getattr(obj, attr, None) if obj is not None else None
                 if obj is None:
-                    ok = False
+                    valid = False
                     break
-            if ok and len(obj) == n_items:
-                img_container = obj
+            if valid and len(obj) == n_items:
+                image_container = obj
                 break
 
     mask_container = masks
     if mask_container is None and pheno is not None:
-        for attr_path in (("results", "masks"), ("dataset", "masks"), ("masks",)):
+        for attr_path in (
+            ("results", "masks"), ("dataset", "masks"), ("masks",)
+        ):
             obj = pheno
-            ok = True
-            for a in attr_path:
-                obj = getattr(obj, a, None) if obj is not None else None
+            valid = True
+            for attr in attr_path:
+                obj = getattr(obj, attr, None) if obj is not None else None
                 if obj is None:
-                    ok = False
+                    valid = False
                     break
-            if ok and len(obj) == n_items:
+            if valid and len(obj) == n_items:
                 mask_container = obj
                 break
 
     path_list = _extract_path_list(phase_df, None, pheno)
 
     for i in range(n_items):
-        ch1: np.ndarray | None = None
-        if img_container is not None and len(img_container) > i:
-            ch1 = _get_channel_2d(img_container[i], channel=h2b_channel)
-        if ch1 is None and len(path_list) > i:
-            ch1 = _load_single_channel_from_path(path_list[i], channel=h2b_channel)
+        h2b_image: np.ndarray | None = None
 
-        if ch1 is None or ch1.size == 0:
-            rows.append(
-                {
-                    "h2b_mean": np.nan,
-                    "h2b_cv": np.nan,
-                    "h2b_eccentricity": np.nan,
-                    "h2b_area": np.nan,
-                    "h2b_mitotic_score": np.nan,
-                }
+        if image_container is not None and len(image_container) > i:
+            h2b_image = _get_channel_2d(
+                image_container[i], channel=h2b_channel
             )
+
+        if h2b_image is None and len(path_list) > i:
+            h2b_image = _load_single_channel_from_path(
+                path_list[i], channel=h2b_channel
+            )
+
+        if h2b_image is None or h2b_image.size == 0:
+            rows.append({
+                "h2b_mean": np.nan,
+                "h2b_cv": np.nan,
+                "h2b_eccentricity": np.nan,
+                "h2b_area": np.nan,
+                "h2b_mitotic_score": np.nan,
+            })
             continue
 
-        ch1_f = np.asarray(ch1, dtype=np.float64)
-
+        h2b_float = np.asarray(h2b_image, dtype=np.float64)
         mask_i: np.ndarray | None = None
+
         if mask_container is not None and len(mask_container) > i:
-            mask_i = _get_mask_2d(mask_container[i], ch1_f.shape)
+            mask_i = _get_mask_2d(
+                mask_container[i], h2b_float.shape
+            )
 
         if mask_i is None or not np.any(mask_i):
-            thresh = float(np.median(ch1_f) + 0.5 * np.std(ch1_f))
-            mask_i = ch1_f > thresh
+            threshold_value = float(
+                np.median(h2b_float) + 0.5 * np.std(h2b_float)
+            )
+            mask_i = h2b_float > threshold_value
             if np.sum(mask_i) < 5:
-                mask_i = ch1_f > float(np.percentile(ch1_f, 75))
+                mask_i = h2b_float > float(np.percentile(h2b_float, 75))
 
-        vals = ch1_f[mask_i] if np.any(mask_i) else ch1_f.ravel()
-        mean_val = float(np.mean(vals)) if vals.size else 0.0
-        std_val = float(np.std(vals)) if vals.size else 0.0
+        values = h2b_float[mask_i] if np.any(mask_i) else h2b_float.ravel()
+        mean_value = float(np.mean(values)) if values.size else 0.0
+        std_value = float(np.std(values)) if values.size else 0.0
 
-        shifted_vals = vals - float(np.min(vals)) if vals.size else vals
-        shifted_mean = float(np.mean(shifted_vals)) if shifted_vals.size else 0.0
-        shifted_max = float(np.max(shifted_vals)) if shifted_vals.size else 0.0
-
-        cv_val = std_val / (abs(shifted_mean) + 1e-6)
-        contrast_ratio = shifted_max / (abs(shifted_mean) + 1e-6)
-
-        ecc = 0.0
-        if np.any(mask_i):
-            props = regionprops(mask_i.astype(np.uint8), intensity_image=ch1_f)
-            if props:
-                ecc = float(props[0].eccentricity)
-
-        area = float(np.sum(mask_i))
-        mitotic_score = 0.45 * cv_val + 0.35 * contrast_ratio + 0.20 * ecc
-
-        rows.append(
-            {
-                "h2b_mean": mean_val,
-                "h2b_cv": cv_val,
-                "h2b_eccentricity": ecc,
-                "h2b_area": area,
-                "h2b_mitotic_score": mitotic_score,
-            }
+        shifted_values = (
+            values - float(np.min(values)) if values.size else values
+        )
+        shifted_mean = (
+            float(np.mean(shifted_values)) if shifted_values.size else 0.0
+        )
+        shifted_max = (
+            float(np.max(shifted_values)) if shifted_values.size else 0.0
         )
 
+        cv_value = std_value / (abs(shifted_mean) + 1e-6)
+        contrast_ratio = shifted_max / (abs(shifted_mean) + 1e-6)
+
+        eccentricity = 0.0
+        if np.any(mask_i):
+            props = regionprops(
+                mask_i.astype(np.uint8), intensity_image=h2b_float
+            )
+            if props:
+                eccentricity = float(props[0].eccentricity)
+
+        area = float(np.sum(mask_i))
+        mitotic_score = (
+            0.45 * cv_value
+            + 0.35 * contrast_ratio
+            + 0.20 * eccentricity
+        )
+
+        rows.append({
+            "h2b_mean": mean_value,
+            "h2b_cv": cv_value,
+            "h2b_eccentricity": eccentricity,
+            "h2b_area": area,
+            "h2b_mitotic_score": mitotic_score,
+        })
+
     out_df = pd.DataFrame(rows)
+
     if len(out_df) > 0 and out_df["h2b_mitotic_score"].isna().all():
-        fb_score = _fallback_scores_from_tables(phase_df, pheno)
-        out_df["h2b_mitotic_score"] = fb_score.to_numpy()
-        out_df["h2b_mean"] = fb_score.to_numpy()
+        fallback_score = _fallback_scores_from_tables(phase_df, pheno)
+        out_df["h2b_mitotic_score"] = fallback_score.to_numpy()
+        out_df["h2b_mean"] = fallback_score.to_numpy()
         out_df["h2b_cv"] = 0.0
         out_df["h2b_eccentricity"] = 0.0
         out_df["h2b_area"] = 0.0
@@ -418,13 +476,13 @@ def refine_g2_m_phases(
     m_quantile: float = 0.70,
     force_resplit: bool = False,
 ) -> pd.DataFrame:
-    """Split 'G2/M' frames into 'G2' and 'M' using H2B nuclear condensation scores."""
+    """Split 'G2/M' frames into 'G2' and 'M' using H2B condensation scores."""
     df = phase_df.copy().reset_index(drop=True)
 
     if mitotic_df is not None and len(mitotic_df) == len(df):
-        mit_aligned = mitotic_df.reset_index(drop=True)
-        for col in mit_aligned.columns:
-            df[col] = mit_aligned[col].to_numpy()
+        aligned = mitotic_df.reset_index(drop=True)
+        for col in aligned.columns:
+            df[col] = aligned[col].to_numpy()
 
     if "h2b_mitotic_score" not in df.columns:
         return df
@@ -432,13 +490,18 @@ def refine_g2_m_phases(
     if force_resplit and "cell_cycle_phase" in df.columns:
         existing = set(df["cell_cycle_phase"].dropna())
         if "G2" in existing or "M" in existing:
-            df.loc[df["cell_cycle_phase"].isin(["G2", "M", "G2/M"]), "cell_cycle_phase"] = "G2/M"
+            df.loc[
+                df["cell_cycle_phase"].isin(["G2", "M", "G2/M"]),
+                "cell_cycle_phase",
+            ] = "G2/M"
 
     g2m_mask = df["cell_cycle_phase"] == "G2/M"
     if not np.any(g2m_mask):
         return df
 
-    scores = df.loc[g2m_mask, "h2b_mitotic_score"].to_numpy(dtype=np.float64)
+    scores = df.loc[
+        g2m_mask, "h2b_mitotic_score"
+    ].to_numpy(dtype=np.float64)
     finite_scores = scores[np.isfinite(scores)]
     if finite_scores.size == 0:
         return df
@@ -447,8 +510,8 @@ def refine_g2_m_phases(
     is_m = np.where(np.isfinite(scores), scores >= cutoff, False)
 
     updated = df["cell_cycle_phase"].to_numpy(dtype=object).copy()
-    g2m_positions = np.flatnonzero(g2m_mask.to_numpy())
-    updated[g2m_positions] = np.where(is_m, "M", "G2")
+    positions = np.flatnonzero(g2m_mask.to_numpy())
+    updated[positions] = np.where(is_m, "M", "G2")
     df["cell_cycle_phase"] = updated
     return df
 
@@ -458,10 +521,10 @@ def attach_phases_to_results(
     file_df: pd.DataFrame | None = None,
     pheno: Any | None = None,
 ) -> None:
-    """Sync computed phase and checkpoint columns into file_df, pheno.results.metadata, and properties."""
+    """Sync phase and checkpoint columns into file_df and pheno results."""
     cols_to_sync = [
-        "onset_smooth_w20",
-        "disappear_smooth_w20",
+        "geminin_smooth_w20",
+        "cdt1_smooth_w20",
         "t_G1_S",
         "t_S_G2",
         "cell_cycle_phase",
@@ -474,35 +537,39 @@ def attach_phases_to_results(
                 file_df[col] = aligned[col].to_numpy()
 
     results = getattr(pheno, "results", None) if pheno is not None else None
-    results_meta = getattr(results, "metadata", None) if results is not None else None
+    results_metadata = (
+        getattr(results, "metadata", None) if results is not None else None
+    )
 
-    if isinstance(results_meta, list) and len(results_meta) == len(aligned):
-        for i, rec in enumerate(results_meta):
-            if isinstance(rec, dict):
-                row = aligned.iloc[i]
-                rec["cell_cycle_phase"] = row["cell_cycle_phase"]
-                rec["onset_smooth_w20"] = (
-                    float(row["onset_smooth_w20"])
-                    if pd.notna(row["onset_smooth_w20"])
-                    else None
-                )
-                rec["disappear_smooth_w20"] = (
-                    float(row["disappear_smooth_w20"])
-                    if pd.notna(row["disappear_smooth_w20"])
-                    else None
-                )
-                rec["t_G1_S"] = int(row["t_G1_S"]) if pd.notna(row["t_G1_S"]) else None
-                rec["t_S_G2"] = int(row["t_S_G2"]) if pd.notna(row["t_S_G2"]) else None
-    elif hasattr(results_meta, "columns") and len(results_meta) == len(aligned):
+    if isinstance(results_metadata, list) and len(results_metadata) == len(aligned):
+        for i, record in enumerate(results_metadata):
+            if not isinstance(record, dict):
+                continue
+            row = aligned.iloc[i]
+            for col in cols_to_sync:
+                if col in row.index:
+                    value = row[col]
+                    if pd.isna(value):
+                        record[col] = None
+                    elif col in {"t_G1_S", "t_S_G2"}:
+                        record[col] = int(value)
+                    elif col in {"geminin_smooth_w20", "cdt1_smooth_w20"}:
+                        record[col] = float(value)
+                    else:
+                        record[col] = value
+
+    elif hasattr(results_metadata, "columns") and len(results_metadata) == len(aligned):
         for col in cols_to_sync:
             if col in aligned.columns:
-                results_meta[col] = aligned[col].to_numpy()
+                results_metadata[col] = aligned[col].to_numpy()
 
-    props_df = getattr(results, "properties", None) if results is not None else None
-    if isinstance(props_df, pd.DataFrame) and len(props_df) == len(aligned):
+    properties_df = (
+        getattr(results, "properties", None) if results is not None else None
+    )
+    if isinstance(properties_df, pd.DataFrame) and len(properties_df) == len(aligned):
         for col in cols_to_sync:
             if col in aligned.columns:
-                props_df[col] = aligned[col].to_numpy()
+                properties_df[col] = aligned[col].to_numpy()
 
 
 def refine_and_sync_g2_m(
@@ -514,44 +581,48 @@ def refine_and_sync_g2_m(
     h2b_channel: int = 1,
     m_quantile: float = 0.70,
 ) -> pd.DataFrame:
-    """Add H2B mitotic metrics and sync existing FUCCI phases without relabeling."""
+    """Add H2B metrics and sync existing FUCCI phases without relabeling."""
     df = phase_df.copy().reset_index(drop=True)
     path_list = _extract_path_list(df, file_df, pheno_obj)
-    if any(p is not None for p in path_list) and "Path" not in df.columns:
+
+    if any(path is not None for path in path_list) and "Path" not in df.columns:
         df["Path"] = path_list
 
-    mit_df = compute_h2b_mitotic_scores(
+    mitotic_df = compute_h2b_mitotic_scores(
         phase_df=df,
         images=images,
         masks=masks,
         pheno=pheno_obj,
         h2b_channel=h2b_channel,
     )
-    refined_df = df
-    if len(mit_df) == len(refined_df):
-        for col in mit_df.columns:
-            refined_df[col] = mit_df[col].to_numpy()
 
-    globals()["metadata_df"] = refined_df.copy()
+    if len(mitotic_df) == len(df):
+        for col in mitotic_df.columns:
+            df[col] = mitotic_df[col].to_numpy()
+
+    globals()["metadata_df"] = df.copy()
+
     if (
         "results_df" in globals()
         and isinstance(globals()["results_df"], pd.DataFrame)
-        and len(globals()["results_df"]) == len(refined_df)
+        and len(globals()["results_df"]) == len(df)
     ):
-        globals()["results_df"]["cell_cycle_phase"] = refined_df["cell_cycle_phase"].to_numpy()
+        globals()["results_df"]["cell_cycle_phase"] = (
+            df["cell_cycle_phase"].to_numpy()
+        )
 
     attach_phases_to_results(
-        refined_df,
+        df,
         file_df=file_df,
         pheno=pheno_obj,
     )
-    return refined_df
+    return df
 
 
 def compute_fucci_phases(
     metadata_df: pd.DataFrame,
-    onset_col: str = "fucci_label_0",
-    disappear_col: str = "fucci_label_1",
+    geminin_col: str = "fucci_signal_2",
+    cdt1_col: str = "fucci_signal_1",
     smooth_window: int = 20,
     frame_stride: int = 1,
     images: Any | None = None,
@@ -561,9 +632,17 @@ def compute_fucci_phases(
     mitotic_df: pd.DataFrame | None = None,
     m_quantile: float = 0.70,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Compute smoothed signals and phase-transition checkpoints for each track."""
+    """
+    Compute smoothed Geminin/Cdt1 signals and phase-transition checkpoints.
+
+    Dataset mapping:
+      - geminin_col defaults to fucci_signal_2 (Geminin, green).
+      - cdt1_col defaults to fucci_signal_1 (Cdt1, red).
+    """
     if metadata_df.empty:
-        return metadata_df.copy(), pd.DataFrame(columns=["track_id", "t_G1_S", "t_S_G2"])
+        return metadata_df.copy(), pd.DataFrame(
+            columns=["track_id", "t_G1_S", "t_S_G2"]
+        )
 
     df = metadata_df.copy()
     df["_orig_order"] = np.arange(len(df))
@@ -574,49 +653,64 @@ def compute_fucci_phases(
     if track_col is None:
         df["track_id"] = 0
         track_col = "track_id"
+
     if frame_col is None:
         df["frame"] = np.arange(len(df))
         frame_col = "frame"
 
+    if geminin_col not in df.columns:
+        raise KeyError(f"Geminin column '{geminin_col}' not found in metadata_df.")
+    if cdt1_col not in df.columns:
+        raise KeyError(f"Cdt1 column '{cdt1_col}' not found in metadata_df.")
+
     out_chunks: list[pd.DataFrame] = []
     checkpoint_rows: list[dict[str, Any]] = []
 
-    for tid, grp in df.groupby(track_col, sort=False):
-        g = grp.sort_values(frame_col, kind="mergesort").copy()
-        frames = g[frame_col].to_numpy(dtype=np.int64)
+    for track_id, group in df.groupby(track_col, sort=False):
+        group = group.sort_values(frame_col, kind="mergesort").copy()
+        frames = group[frame_col].to_numpy(dtype=np.int64)
 
-        raw_onset = (
-            g[onset_col].to_numpy(dtype=np.float64)
-            if onset_col in g.columns
-            else np.zeros(len(g), dtype=np.float64)
-        )
-        raw_disappear = (
-            g[disappear_col].to_numpy(dtype=np.float64)
-            if disappear_col in g.columns
-            else np.ones(len(g), dtype=np.float64)
-        )
-        norm_onset = normalize_linear_01(raw_onset)
-        norm_disappear = normalize_linear_01(raw_disappear)
+        # fucci_signal_2 = Geminin (green)
+        raw_geminin = group[geminin_col].to_numpy(dtype=np.float64)
 
-        smooth_onset = smooth_moving_avg(norm_onset, window=smooth_window, stride=frame_stride)
-        smooth_disappear = smooth_moving_avg(norm_disappear, window=smooth_window, stride=frame_stride)
+        # fucci_signal_1 = Cdt1 (red)
+        raw_cdt1 = group[cdt1_col].to_numpy(dtype=np.float64)
+
+        norm_geminin = normalize_linear_01(raw_geminin)
+        norm_cdt1 = normalize_linear_01(raw_cdt1)
+
+        smooth_geminin = smooth_moving_avg(
+            norm_geminin,
+            window=smooth_window,
+            stride=frame_stride,
+        )
+        smooth_cdt1 = smooth_moving_avg(
+            norm_cdt1,
+            window=smooth_window,
+            stride=frame_stride,
+        )
 
         phases = _classify_track_phases(
-            smooth_onset,
-            smooth_disappear,
+            smooth_geminin,
+            smooth_cdt1,
             _PHASE_THRESHOLD,
         )
+
         t_g1_s = _find_phase_entry_frame(frames, phases, "S")
         t_s_g2 = _find_phase_entry_frame(frames, phases, "G2")
 
-        g["onset_smooth_w20"] = smooth_onset
-        g["disappear_smooth_w20"] = smooth_disappear
-        g["t_G1_S"] = t_g1_s
-        g["t_S_G2"] = t_s_g2
-        g["cell_cycle_phase"] = phases
+        group["geminin_smooth_w20"] = smooth_geminin
+        group["cdt1_smooth_w20"] = smooth_cdt1
+        group["t_G1_S"] = t_g1_s
+        group["t_S_G2"] = t_s_g2
+        group["cell_cycle_phase"] = phases
 
-        out_chunks.append(g)
-        checkpoint_rows.append({"track_id": tid, "t_G1_S": t_g1_s, "t_S_G2": t_s_g2})
+        out_chunks.append(group)
+        checkpoint_rows.append({
+            "track_id": track_id,
+            "t_G1_S": t_g1_s,
+            "t_S_G2": t_s_g2,
+        })
 
     phase_df = (
         pd.concat(out_chunks, ignore_index=False)
@@ -646,26 +740,36 @@ def plot_track_signals(
     phase_df: pd.DataFrame,
     track_id: Any | None = None,
 ):
-    """Plot smoothed FUCCI signals with labeled phase-transition markers."""
+    """Plot smoothed Geminin and Cdt1 signals with phase-transition markers."""
     if phase_df.empty:
         raise ValueError("phase_df is empty.")
-    selected_track = phase_df["track_id"].iloc[0] if track_id is None else track_id
-    t_df = phase_df[phase_df["track_id"] == selected_track].sort_values(
-        "frame",
-        kind="mergesort",
+
+    required = {
+        "track_id", "frame", "cell_cycle_phase",
+        "geminin_smooth_w20", "cdt1_smooth_w20",
+    }
+    missing = required.difference(phase_df.columns)
+    if missing:
+        raise KeyError(f"Missing columns required for plotting: {sorted(missing)}")
+
+    selected_track = (
+        phase_df["track_id"].iloc[0] if track_id is None else track_id
     )
-    plot_df = t_df.melt(
+    track_df = phase_df[
+        phase_df["track_id"] == selected_track
+    ].sort_values("frame", kind="mergesort")
+
+    plot_df = track_df.melt(
         id_vars=["frame", "cell_cycle_phase"],
-        value_vars=["onset_smooth_w20", "disappear_smooth_w20"],
+        value_vars=["geminin_smooth_w20", "cdt1_smooth_w20"],
         var_name="signal",
         value_name="normalized_smoothed_intensity",
     )
-    plot_df["signal"] = plot_df["signal"].map(
-        {
-            "onset_smooth_w20": "FUCCI label 0",
-            "disappear_smooth_w20": "FUCCI label 1",
-        }
-    )
+    plot_df["signal"] = plot_df["signal"].map({
+        "geminin_smooth_w20": "Geminin (green, signal 2)",
+        "cdt1_smooth_w20": "Cdt1 (red, signal 1)",
+    })
+
     fig = px.line(
         plot_df,
         x="frame",
@@ -673,8 +777,9 @@ def plot_track_signals(
         color="signal",
         title=f"Smoothed FUCCI signals and phase transitions — track '{selected_track}'",
     )
+
     previous_phase: str | None = None
-    for row in t_df.itertuples(index=False):
+    for row in track_df.itertuples(index=False):
         phase = row.cell_cycle_phase
         if (
             previous_phase in {"M", "G1", "S", "G2"}
@@ -689,4 +794,5 @@ def plot_track_signals(
                 annotation_position="top",
             )
         previous_phase = phase
+
     return fig
