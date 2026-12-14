@@ -9,7 +9,7 @@ import pytest
 
 from phenome import PhenoMe, __version__, get_preset_property_functions
 from phenome.core import validate_results
-from phenome.io import read_image
+from phenome.io import discovery, read_image
 from tests.helpers import DummyModelWrapper, write_rgb_png
 
 _PROCESS_KW = {
@@ -53,6 +53,25 @@ def test_find_files_discovers_pngs(rgb_image_dir: Path) -> None:
     assert len(df) == 3
     assert "file_path" in df.columns
     assert all(Path(p).is_file() for p in df["file_path"])
+
+
+def test_find_files_shows_dataset_progress(
+    rgb_image_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """find_files wraps per-file metadata extraction in a dataset progress bar."""
+    progress_args: dict[str, object] = {}
+
+    def capture_progress(iterable, **kwargs):
+        progress_args.update(kwargs)
+        return iterable
+
+    monkeypatch.setattr(discovery, "tqdm", capture_progress)
+
+    pm = PhenoMe(device="cpu", seed=0)
+    df = pm.find_files(str(rgb_image_dir), extensions=[".png"])
+
+    assert len(df) == 3
+    assert progress_args == {"total": 3, "desc": "Loading dataset"}
 
 
 def test_process_images_properties_and_clustering(rgb_image_dir: Path) -> None:

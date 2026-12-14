@@ -234,7 +234,7 @@ class FileDiscovery:
         # Extract metadata per file; drop or keep based on on_missing_metadata
         rows: list[dict[str, Any]] = []
         bad: list[str] = []
-        for path in fnames:
+        for path in tqdm(fnames, total=len(fnames), desc="Loading dataset"):
             try:
                 meta = fn(path)
                 if metadata_fn is not None:
