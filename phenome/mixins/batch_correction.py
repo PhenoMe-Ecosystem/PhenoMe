@@ -319,7 +319,9 @@ class PhenoMeBatchCorrection:
             )
             n_ckpt = int(self._temporal_start_idx) if self._db_indices is not None else n
             n_ckpt = min(n_ckpt, int(self._db.n_committed), len(props))
-            persist = [props[i] if isinstance(props[i], dict) else {} for i in range(n_ckpt)]
+            persist: list[dict[str, Any]] = [
+                props[i] if isinstance(props[i], dict) else {} for i in range(n_ckpt)
+            ]
             ram_internal = getattr(self, "_ram_internal", None)
             self._db.clear_properties()
             if persist:
