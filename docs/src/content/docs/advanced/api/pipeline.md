@@ -253,7 +253,7 @@ PhenoMe.process_images(
     transformations_description: str | None = None,
     append: bool = False,
     resize_size: int | tuple[int, int] | None = 224,
-    pad_size: int | tuple[int, int] | None = None,
+    pad_size: Union[int, tuple[int, int], Literal['auto'], NoneType] = 'auto',
     checkpoint_path: str | None = None,
     force_rgb: bool = True,
     l2_normalize_channels: bool = True,
@@ -340,10 +340,12 @@ Custom ``custom_transformations`` replace steps 4-6.
 - **`resize_size`** (`int, pair of int, or None`): Size after resize. An int is a
   square side (224 means 224x224). A pair is (height, width), for
   example (224, 448). Default: 224. None skips resizing.
-- **`pad_size`** (`int, pair of int, or None`): Minimum size before resize. An int
-  applies to height and width. A pair is (height, width). Each axis
-  is padded with black only when it is shorter than that minimum.
-  Default: None (no padding).
+- **`pad_size`** (`int, pair of int, "auto", or None`): Minimum size before resize.
+  An int applies to height and width. A pair is (height, width). Each axis
+  is padded with black only when it is shorter than that minimum. "auto"
+  inspects the filtered images and uses the larger of the maximum height
+  and maximum width as a square minimum. None disables padding. Default:
+  "auto".
 - **`checkpoint_path`** (`str or None`): HDF5 file path for lazy storage and resumable
   processing. If file exists, processing resumes from last checkpoint.
   If None, embeddings stored in-memory. Default: None.
@@ -505,7 +507,8 @@ split L2). A concise processing pipeline is logged at INFO.
 
 ```python
 PhenoMe.inspect_data(
-    self
+    self,
+    verbose: bool = True
 ) -> DataFrame
 ```
 
@@ -517,7 +520,12 @@ Inspect image and mask dimensions, shapes, dtypes, and data ranges.
 
 Delegates to FileDiscovery. Uses stored dtypes (not the float32 cast
 from ``read_image``). Requires file_df from ``set_file_df`` or
-``find_files``.
+``find_files``. Set ``verbose=False`` to suppress logs and the progress bar.
+
+**Args:**
+
+- **`verbose`** (`bool`): If True, log inspection summaries and show a progress bar.
+  Default: True.
 
 </div>
 
