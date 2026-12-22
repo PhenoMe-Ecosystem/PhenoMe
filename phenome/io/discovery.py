@@ -433,7 +433,7 @@ class FileDiscovery:
             )
         return rows
 
-    def inspect_data(self, file_df: pd.DataFrame) -> pd.DataFrame:
+    def inspect_data(self, file_df: pd.DataFrame, verbose: bool = True) -> pd.DataFrame:
         """Inspect image and mask dimensions, shapes, dtypes, and data ranges.
 
         Reads each image (and mask when present) in the stored dtype, without the
@@ -444,6 +444,8 @@ class FileDiscovery:
         Args:
             file_df: pd.DataFrame from find_files(). Must have 'file_path' column.
                 When masks exist, includes 'mask_path' column.
+            verbose: If True, log inspection summaries and show a progress bar.
+                If False, return the same inspection data without output.
 
         Returns:
             pd.DataFrame with columns: file_path, height, width, channels, dtype,
@@ -472,9 +474,14 @@ class FileDiscovery:
         mask_mins: list[float] = []
         mask_maxs: list[float] = []
 
-        logger.info("Inspecting %d images%s...", len(file_df), " (with masks)" if has_masks else "")
+        if verbose:
+            logger.info(
+                "Inspecting %d images%s...", len(file_df), " (with masks)" if has_masks else ""
+            )
 
-        for _, row in tqdm(file_df.iterrows(), total=len(file_df), desc="Reading data"):
+        for _, row in tqdm(
+            file_df.iterrows(), total=len(file_df), desc="Reading data", disable=not verbose
+        ):
             fp_raw = row["file_path"]
             fp = fp_raw if isinstance(fp_raw, list) else str(fp_raw)
             mask_path: str | None = None
@@ -511,7 +518,8 @@ class FileDiscovery:
                 cs.append(img_c)
             except Exception as exc:
                 img_error = str(exc)
-                logger.warning("Failed to read image %s: %s", fp, exc)
+                if verbose:
+                    logger.warning("Failed to read image %s: %s", fp, exc)
 
             if mask_path and os.path.isfile(mask_path):
                 try:
@@ -529,7 +537,8 @@ class FileDiscovery:
                             n_shape_mismatch += 1
                 except Exception as exc:
                     mask_error = str(exc)
-                    logger.warning("Failed to read mask %s: %s", mask_path, exc)
+                    if verbose:
+                        logger.warning("Failed to read mask %s: %s", mask_path, exc)
 
             rows.append(
                 {
@@ -552,11 +561,12 @@ class FileDiscovery:
             )
 
         if not group_counts:
-            logger.warning("No valid images found.")
+            if verbose:
+                logger.warning("No valid images found.")
             return pd.DataFrame(rows)
 
         # Enhanced logging with detailed statistics
-        if hs and ws and cs:
+        if verbose and hs and ws and cs:
             logger.info(
                 "Unique shapes: %d  |  H: %d-%d  |  W: %d-%d  |  C: %d-%d",
                 len(shape_counts),
@@ -612,7 +622,7 @@ class FileDiscovery:
                         max(valid_maxs),
                     )
 
-        if has_masks:
+        if verbose and has_masks:
             logger.info("Image-mask shape mismatches: %d", n_shape_mismatch)
             if mask_dtypes:
                 dtype_str = ", ".join(

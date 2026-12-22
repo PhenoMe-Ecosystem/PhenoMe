@@ -117,7 +117,7 @@ The correlation engine links the abstract AI descriptions to classical physical 
 - **Split**: Fluorescence images with distinct channels (DAPI, GFP, etc.). Each channel is processed separately.
 - **Combined**: Brightfield, phase contrast, or RGB images. Channels are treated as a single color image.
 
-See [Core concepts — channel modes](/PhenoMe/concepts/channel-modes/).
+See [Guidelines — channel modes](/PhenoMe/concepts/channel-modes/).
 
 ### Which property preset should I use?
 

@@ -94,6 +94,7 @@ from phenome.io import read_image, FileDiscovery, CheckpointManager
 | Import | Description | Tier | Extended docs |
 | --- | --- | --- | --- |
 | `analyze_group_enrichment` | Compute z-score enrichment of properties per group (e.g. cluster labels). | ✅ | [Pipeline](/PhenoMe/advanced/api/pipeline/#api-phenomeanalysis-analyze_group_enrichment) |
+| `apply_dataset_filter` | Keep only dataset rows matching *filters* and not matching *exclude*. | ✅ | [Pipeline](/PhenoMe/advanced/api/pipeline/#api-phenome-apply_dataset_filter) |
 | `checkpoint_context` | Context manager that loads a checkpoint and guarantees it is closed on exit. | ✅ | [Pipeline](/PhenoMe/advanced/api/pipeline/#api-phenome-checkpoint_context) |
 | `clear_temporal_data` | Remove all temporal images (metadata['source'] == 'NEW') from the session. | ✅ | [Pipeline](/PhenoMe/advanced/api/pipeline/#api-phenome-clear_temporal_data) |
 | `compute_clustering` | Perform clustering and store labels in ``metadata[i]['cluster']`` for each image. | ✅ | [Pipeline](/PhenoMe/advanced/api/pipeline/#api-phenomeanalysis-compute_clustering) |

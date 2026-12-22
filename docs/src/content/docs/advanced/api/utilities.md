@@ -1587,7 +1587,8 @@ Finds image files and extracts metadata from directories.
 ```python
 FileDiscovery.inspect_data(
     self,
-    file_df: pandas.DataFrame
+    file_df: pandas.DataFrame,
+    verbose: bool = True
 ) -> DataFrame
 ```
 
@@ -1606,6 +1607,8 @@ column of file_df when present.
 
 - **`file_df`**: pd.DataFrame from find_files(). Must have 'file_path' column.
   When masks exist, includes 'mask_path' column.
+- **`verbose`**: If True, log inspection summaries and show a progress bar.
+  If False, return the same inspection data without output.
 
 **Returns:**
 

@@ -587,6 +587,124 @@ class PhenoMe(
         )
         return df
 
+    def apply_dataset_filter(
+        self,
+        filters: dict[str, Any | list[Any]] | None = None,
+        exclude: dict[str, Any | list[Any]] | None = None,
+    ) -> pd.DataFrame:
+        """Keep only dataset rows matching *filters* and not matching *exclude*.
+
+        This changes the current session in place. The same row selection is
+        applied to the file table, image catalog, metadata, properties, and
+        embeddings. Lazy checkpoint embeddings are loaded for the retained rows
+        and become in-memory data, so later plots and ``save_results`` use only
+        the selected dataset.
+
+        Args:
+            filters: Include values by metadata column. Conditions across columns
+                are intersected. Each value may be one item or a list of items.
+            exclude: Remove rows matching any listed metadata value. Conditions
+                across columns are combined with OR.
+
+        Returns:
+            The retained file table, or a table built from the retained catalog
+            when no file table is available.
+
+        Raises:
+            ValueError: If neither argument is provided, no images are in the
+                catalog, or the selection would remove every image.
+        """
+        if not filters and not exclude:
+            raise ValueError("Provide at least one non-empty filters or exclude mapping.")
+        n_before = self.results.n_images
+        if n_before == 0:
+            raise ValueError("No images are available to filter.")
+
+        catalog_rows = [
+            {
+                "file_path": path,
+                **(
+                    self.results.metadata[i]
+                    if i < len(self.results.metadata) and isinstance(self.results.metadata[i], dict)
+                    else {}
+                ),
+            }
+            for i, path in enumerate(self.results.img_path)
+        ]
+        catalog_df = pd.DataFrame(catalog_rows)
+        available_columns = {str(column).lower() for column in catalog_df.columns}
+        unknown_columns = [
+            key
+            for selection in (filters, exclude)
+            if selection
+            for key in selection
+            if key.lower() not in available_columns
+        ]
+        if unknown_columns:
+            raise ValueError(
+                f"Unknown metadata column(s): {', '.join(unknown_columns)}. "
+                f"Available columns: {', '.join(str(c) for c in catalog_df.columns)}."
+            )
+        selected_df = self._filter_dataframe(catalog_df, filters, exclude)
+        keep_indices = selected_df.index.to_numpy(dtype=np.int64)
+        if len(keep_indices) == 0:
+            raise ValueError("The filter would remove every image from the dataset.")
+
+        selected_embeddings = self.get_embeddings()
+        if selected_embeddings is not None:
+            selected_embeddings = selected_embeddings[keep_indices]
+        selected_paths = [self.results.img_path[i] for i in keep_indices]
+        selected_metadata = [
+            self.results.metadata[i] if i < len(self.results.metadata) else {} for i in keep_indices
+        ]
+        selected_properties = [
+            self.results.properties[i] if i < len(self.results.properties) else {}
+            for i in keep_indices
+        ]
+        selected_internal = (
+            [self._ram_internal[i] for i in keep_indices]
+            if self._ram_internal is not None and len(self._ram_internal) >= n_before
+            else None
+        )
+
+        selected_path_keys = {_path_repr(path) for path in selected_paths}
+        if self._file_df is not None:
+            selected_file_df = self._filter_dataframe(self._file_df, filters, exclude)
+            selected_file_df = selected_file_df[
+                selected_file_df["file_path"].map(
+                    lambda path: _path_repr(path) in selected_path_keys
+                )
+            ].reset_index(drop=True)
+            if len(selected_file_df) != len(selected_paths):
+                selected_file_df = selected_df.reset_index(drop=True)
+        else:
+            selected_file_df = selected_df.reset_index(drop=True)
+
+        if self._db is not None:
+            self._db.close()
+            self._db = None
+        self._db_indices = None
+        self._emb_buffer = []
+        self._temporal_embeddings = None
+        self._temporal_start_idx = 0
+        self._ram_internal = selected_internal
+        self.results.img_path = selected_paths
+        self.results.metadata = selected_metadata
+        self.results.properties = selected_properties
+        self.results.embeddings = selected_embeddings
+        self._file_df = selected_file_df
+        self._init_file_df_metadata(selected_file_df)
+
+        self._record_step(
+            "apply_dataset_filter",
+            {"filters": filters, "exclude": exclude},
+            extras={"n_images_before": n_before, "n_images_after": len(keep_indices)},
+        )
+        logger.info(
+            "Applied dataset filter: retained %d of %d images.", len(keep_indices), n_before
+        )
+        return selected_file_df
+
     # ------------------------------------------------------------------
     # Image processing
     # ------------------------------------------------------------------
@@ -606,7 +724,7 @@ class PhenoMe(
         transformations_description: str | None = None,
         append: bool = False,
         resize_size: SpatialSize | None = 224,
-        pad_size: SpatialSize | None = None,
+        pad_size: SpatialSize | Literal["auto"] | None = "auto",
         checkpoint_path: str | None = None,
         force_rgb: bool = True,
         l2_normalize_channels: bool = True,
@@ -686,10 +804,12 @@ class PhenoMe(
             resize_size (int, pair of int, or None): Size after resize. An int is a
                 square side (224 means 224x224). A pair is (height, width), for
                 example (224, 448). Default: 224. None skips resizing.
-            pad_size (int, pair of int, or None): Minimum size before resize. An int
-                applies to height and width. A pair is (height, width). Each axis
-                is padded with black only when it is shorter than that minimum.
-                Default: None (no padding).
+            pad_size (int, pair of int, "auto", or None): Minimum size before resize.
+                An int applies to height and width. A pair is (height, width). Each axis
+                is padded with black only when it is shorter than that minimum. "auto"
+                inspects the filtered images and uses the larger of the maximum height
+                and maximum width as a square minimum. None disables padding. Default:
+                "auto".
             checkpoint_path (str or None): HDF5 file path for lazy storage and resumable
                 processing. If file exists, processing resumes from last checkpoint.
                 If None, embeddings stored in-memory. Default: None.
@@ -1157,15 +1277,19 @@ class PhenoMe(
     # Inspect / Info
     # ------------------------------------------------------------------
 
-    def inspect_data(self) -> pd.DataFrame:
+    def inspect_data(self, verbose: bool = True) -> pd.DataFrame:
         """Inspect image and mask dimensions, shapes, dtypes, and data ranges.
 
         Delegates to FileDiscovery. Uses stored dtypes (not the float32 cast
         from ``read_image``). Requires file_df from ``set_file_df`` or
-        ``find_files``.
+        ``find_files``. Set ``verbose=False`` to suppress logs and the progress bar.
+
+        Args:
+            verbose (bool): If True, log inspection summaries and show a progress bar.
+                Default: True.
         """
         file_df = self._require_file_df("inspect_data")
-        return self._file_discovery.inspect_data(file_df)
+        return self._file_discovery.inspect_data(file_df, verbose=verbose)
 
     # ------------------------------------------------------------------
     # Info / accessors
@@ -2359,7 +2483,7 @@ class PhenoMe(
         channel_mode: str,
         channels: list[int] | None,
         resize_size: SpatialSize | None,
-        pad_size: SpatialSize | None,
+        pad_size: SpatialSize | Literal["auto"] | None,
         force_rgb: bool,
         l2_normalize_channels: bool,
         preprocessing_fn: Callable[[np.ndarray], np.ndarray] | None,
@@ -2374,6 +2498,21 @@ class PhenoMe(
 
         fdf = self._filter_dataframe(file_df, filters, exclude)
         filtered_data = self._prepare_filtered_data(fdf)
+
+        if pad_size == "auto":
+            dimensions = self._file_discovery.inspect_data(fdf, verbose=False)
+            max_height = pd.to_numeric(dimensions["height"], errors="coerce").max()
+            max_width = pd.to_numeric(dimensions["width"], errors="coerce").max()
+            if pd.isna(max_height) or pd.isna(max_width):
+                raise ValueError("Cannot determine automatic pad_size: no valid image dimensions.")
+            effective_pad_size: SpatialSize | None = int(max(max_height, max_width))
+            logger.info(
+                "Automatic pad_size selected: %d x %d pixels.",
+                effective_pad_size,
+                effective_pad_size,
+            )
+        else:
+            effective_pad_size = pad_size
 
         final_data_dir: str | None = None
         if not file_df.empty:
@@ -2401,7 +2540,7 @@ class PhenoMe(
             "channel_mode": channel_mode,
             "channels": channels,
             "resize_size": _canonical_spatial_size(resize_size),
-            "pad_size": _canonical_spatial_size(pad_size),
+            "pad_size": _canonical_spatial_size(effective_pad_size),
             "force_rgb": force_rgb,
             "l2_normalize_channels": l2_normalize_channels,
         }

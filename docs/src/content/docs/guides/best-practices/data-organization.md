@@ -122,6 +122,19 @@ pheno.process_images(
 )
 ```
 
+After `find_files()` (and, if needed, `process_images()`), call
+`apply_dataset_filter()` to make a selection the active dataset. It changes the
+session in place, so later plots and saved results use only those rows:
+
+```python
+pheno.apply_dataset_filter(exclude={"condition": "Untreated"})
+pheno.plot_pca(color_by="condition")
+pheno.save_results("results/selected.h5")
+```
+
+This changes the in-memory dataset in place. Start a new session or run
+`find_files()` again to restore the full discovered dataset.
+
 ## Missing properties
 
 **Symptom**: some images have `NaN` properties (the framework warns

@@ -253,7 +253,7 @@ PhenoMe.process_images(
     transformations_description: str | None = None,
     append: bool = False,
     resize_size: int | tuple[int, int] | None = 224,
-    pad_size: int | tuple[int, int] | None = None,
+    pad_size: Union[int, tuple[int, int], Literal['auto'], NoneType] = 'auto',
     checkpoint_path: str | None = None,
     force_rgb: bool = True,
     l2_normalize_channels: bool = True,
@@ -340,10 +340,12 @@ Custom ``custom_transformations`` replace steps 4-6.
 - **`resize_size`** (`int, pair of int, or None`): Size after resize. An int is a
   square side (224 means 224x224). A pair is (height, width), for
   example (224, 448). Default: 224. None skips resizing.
-- **`pad_size`** (`int, pair of int, or None`): Minimum size before resize. An int
-  applies to height and width. A pair is (height, width). Each axis
-  is padded with black only when it is shorter than that minimum.
-  Default: None (no padding).
+- **`pad_size`** (`int, pair of int, "auto", or None`): Minimum size before resize.
+  An int applies to height and width. A pair is (height, width). Each axis
+  is padded with black only when it is shorter than that minimum. "auto"
+  inspects the filtered images and uses the larger of the maximum height
+  and maximum width as a square minimum. None disables padding. Default:
+  "auto".
 - **`checkpoint_path`** (`str or None`): HDF5 file path for lazy storage and resumable
   processing. If file exists, processing resumes from last checkpoint.
   If None, embeddings stored in-memory. Default: None.
@@ -505,7 +507,8 @@ split L2). A concise processing pipeline is logged at INFO.
 
 ```python
 PhenoMe.inspect_data(
-    self
+    self,
+    verbose: bool = True
 ) -> DataFrame
 ```
 
@@ -517,7 +520,12 @@ Inspect image and mask dimensions, shapes, dtypes, and data ranges.
 
 Delegates to FileDiscovery. Uses stored dtypes (not the float32 cast
 from ``read_image``). Requires file_df from ``set_file_df`` or
-``find_files``.
+``find_files``. Set ``verbose=False`` to suppress logs and the progress bar.
+
+**Args:**
+
+- **`verbose`** (`bool`): If True, log inspection summaries and show a progress bar.
+  Default: True.
 
 </div>
 
@@ -2087,6 +2095,56 @@ or use **overrides to tweak individual settings (e.g. include_plots=False).
 
 
 ### Other
+
+<div class="api-method" role="region" aria-labelledby="api-phenome-apply_dataset_filter">
+
+<div class="api-method-header">
+<span class="api-badge api-badge--method">Method</span>
+<h4 class="api-method-title" id="api-phenome-apply_dataset_filter"><code>apply_dataset_filter</code></h4>
+</div>
+
+<div class="api-signature">
+
+```python
+PhenoMe.apply_dataset_filter(
+    self,
+    filters: dict[str, typing.Any | list[typing.Any]] | None = None,
+    exclude: dict[str, typing.Any | list[typing.Any]] | None = None
+) -> DataFrame
+```
+
+</div>
+
+<div class="api-body">
+
+Keep only dataset rows matching *filters* and not matching *exclude*.
+
+This changes the current session in place. The same row selection is
+applied to the file table, image catalog, metadata, properties, and
+embeddings. Lazy checkpoint embeddings are loaded for the retained rows
+and become in-memory data, so later plots and ``save_results`` use only
+the selected dataset.
+
+**Args:**
+
+- **`filters`**: Include values by metadata column. Conditions across columns
+  are intersected. Each value may be one item or a list of items.
+- **`exclude`**: Remove rows matching any listed metadata value. Conditions
+  across columns are combined with OR.
+
+**Returns:**
+
+  The retained file table, or a table built from the retained catalog
+  when no file table is available.
+
+**Raises:**
+
+- **`ValueError`**: If neither argument is provided, no images are in the
+  catalog, or the selection would remove every image.
+
+</div>
+
+</div>
 
 <div class="api-method" role="region" aria-labelledby="api-phenome-get_run_settings">
 
