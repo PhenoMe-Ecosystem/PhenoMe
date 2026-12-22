@@ -4,6 +4,17 @@ All notable changes to PhenoMe are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [1.5.4] – 2026-12-22
+
+### Added
+
+- `apply_dataset_filter()` to include or exclude images by metadata while keeping paths, metadata, properties, and embeddings aligned.
+- Automatic padding size for `process_images()` (now the default), plus `verbose=False` on `inspect_data()` to suppress progress and logs.
+
+### Changed
+
+- Updated the documentation, API reference, tutorials, and developer guidance; added LLM manifest generation and refreshed documentation build dependencies.
+
 ## [1.5.3] – 2026-11-10
 
 ### Added
