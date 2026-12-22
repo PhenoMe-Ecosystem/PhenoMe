@@ -606,7 +606,7 @@ class PhenoMe(
         transformations_description: str | None = None,
         append: bool = False,
         resize_size: SpatialSize | None = 224,
-        pad_size: SpatialSize | None = None,
+        pad_size: SpatialSize | Literal["auto"] | None = "auto",
         checkpoint_path: str | None = None,
         force_rgb: bool = True,
         l2_normalize_channels: bool = True,
@@ -686,10 +686,12 @@ class PhenoMe(
             resize_size (int, pair of int, or None): Size after resize. An int is a
                 square side (224 means 224x224). A pair is (height, width), for
                 example (224, 448). Default: 224. None skips resizing.
-            pad_size (int, pair of int, or None): Minimum size before resize. An int
-                applies to height and width. A pair is (height, width). Each axis
-                is padded with black only when it is shorter than that minimum.
-                Default: None (no padding).
+            pad_size (int, pair of int, "auto", or None): Minimum size before resize.
+                An int applies to height and width. A pair is (height, width). Each axis
+                is padded with black only when it is shorter than that minimum. "auto"
+                inspects the filtered images and uses the larger of the maximum height
+                and maximum width as a square minimum. None disables padding. Default:
+                "auto".
             checkpoint_path (str or None): HDF5 file path for lazy storage and resumable
                 processing. If file exists, processing resumes from last checkpoint.
                 If None, embeddings stored in-memory. Default: None.
@@ -1157,15 +1159,19 @@ class PhenoMe(
     # Inspect / Info
     # ------------------------------------------------------------------
 
-    def inspect_data(self) -> pd.DataFrame:
+    def inspect_data(self, verbose: bool = True) -> pd.DataFrame:
         """Inspect image and mask dimensions, shapes, dtypes, and data ranges.
 
         Delegates to FileDiscovery. Uses stored dtypes (not the float32 cast
         from ``read_image``). Requires file_df from ``set_file_df`` or
-        ``find_files``.
+        ``find_files``. Set ``verbose=False`` to suppress logs and the progress bar.
+
+        Args:
+            verbose (bool): If True, log inspection summaries and show a progress bar.
+                Default: True.
         """
         file_df = self._require_file_df("inspect_data")
-        return self._file_discovery.inspect_data(file_df)
+        return self._file_discovery.inspect_data(file_df, verbose=verbose)
 
     # ------------------------------------------------------------------
     # Info / accessors
@@ -2359,7 +2365,7 @@ class PhenoMe(
         channel_mode: str,
         channels: list[int] | None,
         resize_size: SpatialSize | None,
-        pad_size: SpatialSize | None,
+        pad_size: SpatialSize | Literal["auto"] | None,
         force_rgb: bool,
         l2_normalize_channels: bool,
         preprocessing_fn: Callable[[np.ndarray], np.ndarray] | None,
@@ -2374,6 +2380,21 @@ class PhenoMe(
 
         fdf = self._filter_dataframe(file_df, filters, exclude)
         filtered_data = self._prepare_filtered_data(fdf)
+
+        if pad_size == "auto":
+            dimensions = self._file_discovery.inspect_data(fdf, verbose=False)
+            max_height = pd.to_numeric(dimensions["height"], errors="coerce").max()
+            max_width = pd.to_numeric(dimensions["width"], errors="coerce").max()
+            if pd.isna(max_height) or pd.isna(max_width):
+                raise ValueError("Cannot determine automatic pad_size: no valid image dimensions.")
+            effective_pad_size: SpatialSize | None = int(max(max_height, max_width))
+            logger.info(
+                "Automatic pad_size selected: %d x %d pixels.",
+                effective_pad_size,
+                effective_pad_size,
+            )
+        else:
+            effective_pad_size = pad_size
 
         final_data_dir: str | None = None
         if not file_df.empty:
@@ -2401,7 +2422,7 @@ class PhenoMe(
             "channel_mode": channel_mode,
             "channels": channels,
             "resize_size": _canonical_spatial_size(resize_size),
-            "pad_size": _canonical_spatial_size(pad_size),
+            "pad_size": _canonical_spatial_size(effective_pad_size),
             "force_rgb": force_rgb,
             "l2_normalize_channels": l2_normalize_channels,
         }
