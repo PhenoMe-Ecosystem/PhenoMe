@@ -95,7 +95,7 @@ Using a pre-trained model without training or fine-tuning on your data. DINOv2 a
 
 ## See also
 
-- **Visual fingerprints and labels** - [Core concepts](/PhenoMe/concepts/), [Preparing your data](/PhenoMe/guides/data-setup/)
-- **Channel / split mode** - [Concepts — channel modes](/PhenoMe/concepts/channel-modes/)
+- **Visual fingerprints and labels** - [Guidelines](/PhenoMe/concepts/), [Preparing your data](/PhenoMe/guides/data-setup/)
+- **Channel / split mode** - [Guidelines — channel modes](/PhenoMe/concepts/channel-modes/)
 - **Checkpoints and HDF5** - [HDF5 protocol](/PhenoMe/advanced/database_protocol/), [Best practices](/PhenoMe/guides/best-practices/)
 - **Linking AI to biology** - [Explaining AI results](/PhenoMe/concepts/embeddings-interpretability/)

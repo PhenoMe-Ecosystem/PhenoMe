@@ -122,9 +122,9 @@ pheno.process_images(
 )
 ```
 
-To keep a selection in the current session after discovery or processing, apply
-it to the dataset directly. Later plots and saved results then use only those
-rows:
+After `find_files()` (and, if needed, `process_images()`), call
+`apply_dataset_filter()` to make a selection the active dataset. It changes the
+session in place, so later plots and saved results use only those rows:
 
 ```python
 pheno.apply_dataset_filter(exclude={"condition": "Untreated"})

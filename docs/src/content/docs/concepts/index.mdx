@@ -1,13 +1,13 @@
 ---
-title: "Core concepts"
-description: How PhenoMe represents images, distances, metadata, and results—not a prerequisite to install or run your first analysis.
+title: "Guidelines"
+description: Practical guidance for preprocessing, choosing properties, and understanding PhenoMe's images, distances, metadata, and results.
 sidebar:
   order: 1
 ---
 
 import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 
-Use this section when you want background on **how PhenoMe represents** phenotyping: embeddings, channel handling, distances, metadata, and what gets stored in results. You can install, run the [Getting started](/PhenoMe/getting-started/) workflow, and read the [Learning paths](/PhenoMe/user-paths/) without it; come back here when terminology in other pages needs a fuller explanation.
+Use this section for practical guidance on preparing images, selecting classical properties, and understanding how PhenoMe represents phenotyping results. Start with [Data preprocessing](/PhenoMe/guides/data-preprocessing/) before embedding images. For property bundles and custom property functions, see [Select properties](/PhenoMe/guides/select-properties/). The [Best practices](/PhenoMe/guides/best-practices/) pages cover reproducibility, performance, data organization, and collaboration.
 
 ## What is phenotyping?
 
@@ -26,7 +26,7 @@ PhenoMe processes data through a bifurcated 4-step pipeline:
 3.  **Properties (B)** — Compute interpretable classical features (shape, texture, intensity) in parallel.
 4.  **Analysis & Visualization (C)** — Integrate both sources to quantify phenotypic distances and produce interactive plots.
 
-## Explore concepts
+## Explore guidelines
 
 <CardGrid stagger>
   <LinkCard title="Embeddings & Models" description="How visual fingerprints are extracted and the lifecycle of embeddings." href={`${import.meta.env.BASE_URL}concepts/embeddings/`} />
@@ -37,3 +37,9 @@ PhenoMe processes data through a bifurcated 4-step pipeline:
   <LinkCard title="Visualization & results" description="Dimensionality reduction (PCA/UMAP), results container structure, and sharing or portability of checkpoints." href={`${import.meta.env.BASE_URL}concepts/visualization-and-results/`} />
   <LinkCard title="Embeddings interpretability" description="Correlating embeddings and DR axes with classical properties: univariate and multivariate explainability." href={`${import.meta.env.BASE_URL}concepts/embeddings-interpretability/`} />
 </CardGrid>
+
+## More guidance
+
+- [Data preprocessing](/PhenoMe/guides/data-preprocessing/) — inspect images and choose channel, padding, and resize settings.
+- [Select properties](/PhenoMe/guides/select-properties/) — choose built-in property presets or add custom functions.
+- [Best practices](/PhenoMe/guides/best-practices/) — reproducibility, performance, data organization, and collaboration.

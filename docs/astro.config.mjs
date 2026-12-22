@@ -111,32 +111,22 @@ export default defineConfig({
           ],
         },
         {
-          label: "Concepts",
-          collapsed: true,
+          label: "Guidelines",
+          collapsed: false,
           items: [
             { label: "Overview", link: "/concepts/" },
-            { label: "Embeddings", link: "/concepts/embeddings/" },
-            { label: "Channel modes", link: "/concepts/channel-modes/" },
-            { label: "Distance metrics", link: "/concepts/distances/" },
-            { label: "Metadata & properties", link: "/concepts/metadata-and-properties/" },
-            { label: "Property interpretation", link: "/concepts/property-interpretation/" },
-            { label: "Visualization & results", link: "/concepts/visualization-and-results/" },
-            { label: "Embeddings interpretability", link: "/concepts/embeddings-interpretability/" },
-          ],
-        },
-        {
-          label: "For your data",
-          items: [
-            { label: "Data setup", link: "/guides/data-setup/" },
+            { label: "Data preprocessing", link: "/guides/data-preprocessing/" },
             {
-              label: "Experiment details (metadata)",
+              label: "Concepts",
               collapsed: true,
               items: [
-                { label: "Overview", link: "/guides/experiment-details/" },
-                { label: "Path templates", link: "/guides/experiment-details/path-templates/" },
-                { label: "CSV lookup", link: "/guides/experiment-details/csv-lookup/" },
-                { label: "Mask discovery", link: "/guides/experiment-details/mask-discovery/" },
-                { label: "Advanced patterns", link: "/guides/experiment-details/advanced-patterns/" },
+                { label: "Embeddings", link: "/concepts/embeddings/" },
+                { label: "Channel modes", link: "/concepts/channel-modes/" },
+                { label: "Distance metrics", link: "/concepts/distances/" },
+                { label: "Metadata & properties", link: "/concepts/metadata-and-properties/" },
+                { label: "Property interpretation", link: "/concepts/property-interpretation/" },
+                { label: "Visualization & results", link: "/concepts/visualization-and-results/" },
+                { label: "Embeddings interpretability", link: "/concepts/embeddings-interpretability/" },
               ],
             },
             {
@@ -153,6 +143,24 @@ export default defineConfig({
               label: "Best practices",
               collapsed: true,
               items: [{ autogenerate: { directory: "guides/best-practices" } }],
+            },
+          ],
+        },
+        {
+          label: "For your data",
+          collapsed: true,
+          items: [
+            { label: "Data setup", link: "/guides/data-setup/" },
+            {
+              label: "Experiment details (metadata)",
+              collapsed: true,
+              items: [
+                { label: "Overview", link: "/guides/experiment-details/" },
+                { label: "Path templates", link: "/guides/experiment-details/path-templates/" },
+                { label: "CSV lookup", link: "/guides/experiment-details/csv-lookup/" },
+                { label: "Mask discovery", link: "/guides/experiment-details/mask-discovery/" },
+                { label: "Advanced patterns", link: "/guides/experiment-details/advanced-patterns/" },
+              ],
             },
           ],
         },

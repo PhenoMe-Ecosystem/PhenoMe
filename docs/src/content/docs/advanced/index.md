@@ -40,7 +40,7 @@ advanced / internal) and deep links into the API pages above.
 
 For a walkthrough of the complete pipeline, installation, and a first analysis, see the
 [Getting started guide](/PhenoMe/getting-started/). For an overview of the core concepts,
-see [Core concepts](/PhenoMe/concepts/).
+see [Guidelines](/PhenoMe/concepts/).
 
 ## Extending the pipeline
 
